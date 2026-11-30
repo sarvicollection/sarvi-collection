@@ -34,4 +34,7 @@ build/
 
 # Environment files
 .env
+.env.*
 !.env.example
+*.pem
+*.key

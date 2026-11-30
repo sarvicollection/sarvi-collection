@@ -30,19 +30,15 @@ export default function Footer() {
                 </p>
               </div>
             </div>
-            <p className="text-sm text-[#5C402D] max-w-md leading-relaxed">
-              Curated menswear, womenswear, ethnic silhouettes, and everyday essentials designed
-              with refined tailoring and warm natural tones.
-            </p>
             <div className="space-y-1.5 text-xs text-[#5C402D]">
               <p className="flex items-center gap-2">
-                <MapPin className="w-3.5 h-3.5 text-[#70452B]" /> Main Road, Fashion Street, Bengaluru
+                <MapPin className="w-3.5 h-3.5 text-[#70452B]" /> Main Raod, Malumachapatti To Chettipalayam
               </p>
               <p className="flex items-center gap-2">
-                <Phone className="w-3.5 h-3.5 text-[#70452B]" /> +91 98765 43210
+                <Phone className="w-3.5 h-3.5 text-[#70452B]" /> +91 95782 31322
               </p>
               <p className="flex items-center gap-2">
-                <Mail className="w-3.5 h-3.5 text-[#70452B]" /> care@sarvicollection.com
+                <Mail className="w-3.5 h-3.5 text-[#70452B]" /> sarvicollection2019.com
               </p>
             </div>
           </div>

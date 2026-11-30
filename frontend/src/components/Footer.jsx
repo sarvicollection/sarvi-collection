@@ -23,7 +23,7 @@ export default function Footer() {
               />
               <div>
                 <h3 className="text-xl font-bold tracking-[0.18em] uppercase text-[#382418]">
-                  SARVI COLLECTION
+                  SARVI COLLECTIONS
                 </h3>
                 <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#70452B] mt-0.5">
                   Style • Quality

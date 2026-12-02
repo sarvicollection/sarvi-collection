@@ -67,4 +67,18 @@ public class ShopSettingsController {
     public ResponseEntity<ShopSettings> deleteBannerImage(@PathVariable String type) {
         return ResponseEntity.ok(settingsService.deleteBannerImage(type));
     }
+
+    @PostMapping("/api/admin/settings/verify-pin")
+    public ResponseEntity<Map<String, Boolean>> verifyPrivacyPin(@RequestBody Map<String, String> body) {
+        boolean valid = settingsService.verifyPrivacyPin(body != null ? body.get("pin") : null);
+        return ResponseEntity.ok(Map.of("valid", valid));
+    }
+
+    @PutMapping("/api/admin/settings/pin")
+    public ResponseEntity<Map<String, String>> updatePrivacyPin(@RequestBody Map<String, String> body) {
+        String currentPin = body != null ? body.get("currentPin") : null;
+        String newPin = body != null ? body.get("newPin") : null;
+        settingsService.updatePrivacyPin(currentPin, newPin);
+        return ResponseEntity.ok(Map.of("message", "Privacy PIN updated"));
+    }
 }

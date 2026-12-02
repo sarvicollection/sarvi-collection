@@ -10,6 +10,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -43,11 +44,11 @@ public class CacheInvalidationService {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    evictDomainsSafely(domains);
+                    CompletableFuture.runAsync(() -> evictDomainsSafely(domains));
                 }
             });
         } else {
-            evictDomainsSafely(domains);
+            CompletableFuture.runAsync(() -> evictDomainsSafely(domains));
         }
     }
 

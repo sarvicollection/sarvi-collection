@@ -12,11 +12,13 @@ import {
   Plus,
 } from 'lucide-react';
 import { adminApi } from '../../api/adminApi';
+import PinPromptModal from '../../components/PinPromptModal';
 
 export default function AdminDashboardPage() {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showProfit, setShowProfit] = useState(false);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
 
   useEffect(() => {
     adminApi
@@ -135,7 +137,13 @@ export default function AdminDashboardPage() {
               </p>
               <button
                 type="button"
-                onClick={() => setShowProfit((prev) => !prev)}
+                onClick={() => {
+                  if (showProfit) {
+                    setShowProfit(false);
+                  } else {
+                    setPinModalOpen(true);
+                  }
+                }}
                 className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#B8860B] hover:text-[#8B6508]"
               >
                 {showProfit ? (
@@ -186,6 +194,13 @@ export default function AdminDashboardPage() {
           </Link>
         </div>
       </div>
+      <PinPromptModal
+        open={pinModalOpen}
+        title="Unlock Estimated Profit"
+        description="Enter your 4-digit privacy PIN to view estimated gross profit."
+        onSuccess={() => setShowProfit(true)}
+        onClose={() => setPinModalOpen(false)}
+      />
     </div>
   );
 }

@@ -13,6 +13,7 @@ import java.util.Optional;
 public interface BillRepository extends JpaRepository<Bill, Long> {
     List<Bill> findAllByOrderByCreatedAtDesc();
     Optional<Bill> findByBillNumberIgnoreCase(String billNumber);
+    Optional<Bill> findTopByBillNumberStartingWithOrderByBillNumberDesc(String prefix);
 
     @Query("SELECT COALESCE(SUM(b.grandTotal), 0) FROM Bill b WHERE b.createdAt >= :start AND b.createdAt < :end")
     double sumSalesBetween(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);

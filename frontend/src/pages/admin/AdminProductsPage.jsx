@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Search, Pencil, Trash2 } from 'lucide-react';
+import { Plus, Search, Pencil, Trash2, Eye, EyeOff } from 'lucide-react';
 import { adminApi } from '../../api/adminApi';
 import { resolveImageUrl } from '../../api/axiosClient';
 import { useToast } from '../../context/ToastContext';
+import PinPromptModal from '../../components/PinPromptModal';
 
 export default function AdminProductsPage() {
   const { showToast } = useToast();
@@ -12,6 +13,8 @@ export default function AdminProductsPage() {
   const [search, setSearch] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [loading, setLoading] = useState(true);
+  const [showPurchase, setShowPurchase] = useState(false);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -101,7 +104,27 @@ export default function AdminProductsPage() {
                 <th className="px-4 py-3.5 font-semibold">Product</th>
                 <th className="px-4 py-3.5 font-semibold">Collection / Category</th>
                 <th className="px-4 py-3.5 font-semibold">Barcode</th>
-                <th className="px-4 py-3.5 font-semibold">Purchase</th>
+                <th className="px-4 py-3.5 font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (showPurchase) {
+                        setShowPurchase(false);
+                      } else {
+                        setPinModalOpen(true);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 uppercase hover:text-[#4A3525]"
+                    title={showPurchase ? 'Hide Purchase Cost' : 'Show Purchase Cost'}
+                  >
+                    <span>Purchase</span>
+                    {showPurchase ? (
+                      <EyeOff className="w-3.5 h-3.5 text-[#B8860B]" />
+                    ) : (
+                      <Eye className="w-3.5 h-3.5 text-[#B8860B]" />
+                    )}
+                  </button>
+                </th>
                 <th className="px-4 py-3.5 font-semibold">Selling</th>
                 <th className="px-4 py-3.5 font-semibold">Stock</th>
                 <th className="px-4 py-3.5 font-semibold text-right">Actions</th>
@@ -155,11 +178,22 @@ export default function AdminProductsPage() {
                         {p.barcode || '—'}
                       </td>
                       <td className="px-4 py-3 text-xs text-[#7A6351]">
-                        ₹{(p.purchasePrice ?? 0).toLocaleString('en-IN')}
+                        {showPurchase ? (
+                          `₹${(p.purchasePrice ?? 0).toLocaleString('en-IN')}`
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setPinModalOpen(true)}
+                            className="font-mono text-[#8C7462] hover:text-[#B8860B]"
+                            title="Enter PIN to view Purchase Cost"
+                          >
+                            ₹ ••••
+                          </button>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <span className="font-semibold text-[#4A3525]">
-                          ₹{(p.discountPrice ?? p.price).toLocaleString('en-IN')}
+                          ₹{(p.price ?? 0).toLocaleString('en-IN')}
                         </span>
                       </td>
                       <td className="px-4 py-3">
@@ -200,6 +234,13 @@ export default function AdminProductsPage() {
           </table>
         </div>
       </div>
+      <PinPromptModal
+        open={pinModalOpen}
+        title="Unlock Purchase Cost"
+        description="Enter your 4-digit privacy PIN to view purchase prices."
+        onSuccess={() => setShowPurchase(true)}
+        onClose={() => setPinModalOpen(false)}
+      />
     </div>
   );
 }

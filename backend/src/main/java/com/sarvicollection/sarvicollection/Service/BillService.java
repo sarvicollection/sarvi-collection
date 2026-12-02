@@ -18,8 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -33,7 +33,83 @@ public class BillService {
     @Transactional
     public BillDto createBill(BillRequest request) {
         Bill bill = new Bill();
-        bill.setBillNumber("INV-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
+        bill.setBillNumber(generateNextBillNumber());
+        applyBillRequest(bill, request);
+
+        BillDto dto = toDto(billRepository.save(bill));
+        cacheInvalidationService.markChangedAfterCommit("products");
+        return dto;
+    }
+
+    private String generateNextBillNumber() {
+        String prefix = "SC-" + LocalDate.now().format(DateTimeFormatter.ofPattern("ddMMyy"));
+        int nextSeq = billRepository.findTopByBillNumberStartingWithOrderByBillNumberDesc(prefix)
+                .map(Bill::getBillNumber)
+                .map(num -> {
+                    try {
+                        return Integer.parseInt(num.substring(prefix.length())) + 1;
+                    } catch (NumberFormatException | IndexOutOfBoundsException e) {
+                        return 1;
+                    }
+                })
+                .orElse(1);
+        return prefix + String.format("%03d", nextSeq);
+    }
+
+    @Transactional
+    public BillDto updateBill(Long id, BillRequest request) {
+        Bill bill = billRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Bill not found with id: " + id));
+
+        restoreStock(bill);
+        bill.getItems().clear();
+        billRepository.flush();
+
+        applyBillRequest(bill, request);
+
+        BillDto dto = toDto(billRepository.save(bill));
+        cacheInvalidationService.markChangedAfterCommit("products");
+        return dto;
+    }
+
+    @Transactional
+    public void deleteBill(Long id) {
+        Bill bill = billRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Bill not found with id: " + id));
+
+        restoreStock(bill);
+        billRepository.delete(bill);
+        cacheInvalidationService.markChangedAfterCommit("products");
+    }
+
+    private void restoreStock(Bill bill) {
+        if (bill.getItems() == null) return;
+        for (BillItem item : bill.getItems()) {
+            Productbase product = item.getProduct();
+            if (product == null) continue;
+
+            if (product.getVariants() != null && !product.getVariants().isEmpty()) {
+                ProductVariant variant = findMatchingVariant(product, item.getSize(), item.getColour());
+                if (variant != null) {
+                    int available = variant.getStockQuantity() != null ? variant.getStockQuantity() : 0;
+                    variant.setStockQuantity(available + item.getQuantity());
+                    variantRepository.save(variant);
+
+                    int newTotal = product.getVariants().stream()
+                            .mapToInt(v -> v.getStockQuantity() != null ? v.getStockQuantity() : 0)
+                            .sum();
+                    product.setStockQuantity(newTotal);
+                    productlist.save(product);
+                }
+            } else {
+                int available = product.getStockQuantity() != null ? product.getStockQuantity() : 0;
+                product.setStockQuantity(available + item.getQuantity());
+                productlist.save(product);
+            }
+        }
+    }
+
+    private void applyBillRequest(Bill bill, BillRequest request) {
         bill.setCustomerName(request.getCustomerName() != null && !request.getCustomerName().isBlank()
                 ? request.getCustomerName().trim() : "Walk-in Customer");
         bill.setCustomerPhone(request.getCustomerPhone());
@@ -47,6 +123,7 @@ public class BillService {
         bill.setPaymentMethod(pm);
 
         double subtotal = 0.0;
+        double productDiscountTotal = 0.0;
         double totalCost = 0.0;
 
         for (BillRequest.BillItemInput itemInput : request.getItems()) {
@@ -80,10 +157,14 @@ public class BillService {
                 productlist.save(product);
             }
 
-            double unitPrice = product.getDiscountPrice() != null ? product.getDiscountPrice() : product.getPrice();
+            double unitPrice = product.getPrice();
+            double unitDiscount = (product.getDiscountPrice() != null && product.getDiscountPrice() > 0)
+                    ? Math.min(unitPrice, product.getDiscountPrice())
+                    : 0.0;
             double purchasePrice = product.getPurchasePrice() != null ? product.getPurchasePrice() : 0.0;
             double lineTotal = unitPrice * itemInput.getQuantity();
             subtotal += lineTotal;
+            productDiscountTotal += (unitDiscount * itemInput.getQuantity());
             totalCost += (purchasePrice * itemInput.getQuantity());
 
             BillItem billItem = new BillItem();
@@ -100,7 +181,7 @@ public class BillService {
             bill.getItems().add(billItem);
         }
 
-        double discount = Math.max(0.0, Math.min(subtotal, request.getDiscountAmount()));
+        double discount = Math.max(0.0, Math.min(subtotal, productDiscountTotal + Math.max(0.0, request.getDiscountAmount())));
         double taxable = subtotal - discount;
         double gstPercent = Math.max(0.0, request.getGstPercent());
         double gstAmount = taxable * (gstPercent / 100.0);
@@ -113,10 +194,6 @@ public class BillService {
         bill.setGstAmount(gstAmount);
         bill.setGrandTotal(grandTotal);
         bill.setEstimatedProfit(profit);
-
-        BillDto dto = toDto(billRepository.save(bill));
-        cacheInvalidationService.markChangedAfterCommit("products");
-        return dto;
     }
 
     @Transactional(readOnly = true)

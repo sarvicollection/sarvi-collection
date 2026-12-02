@@ -95,11 +95,11 @@ public class Productservice {
             }
             if (minPrice != null) {
                 predicates.add(cb.greaterThanOrEqualTo(
-                        cb.coalesce(root.get("discountPrice"), root.get("price")), minPrice));
+                        cb.diff(root.get("price"), cb.coalesce(root.get("discountPrice"), 0.0)), minPrice));
             }
             if (maxPrice != null) {
                 predicates.add(cb.lessThanOrEqualTo(
-                        cb.coalesce(root.get("discountPrice"), root.get("price")), maxPrice));
+                        cb.diff(root.get("price"), cb.coalesce(root.get("discountPrice"), 0.0)), maxPrice));
             }
             if ((size != null && !size.isBlank()) || (colour != null && !colour.isBlank())) {
                 Join<Productbase, ProductVariant> variantJoin = root.join("variants", JoinType.INNER);
@@ -128,12 +128,12 @@ public class Productservice {
         // Refine sort for discountPrice effective pricing when sorting by price
         if ("price_asc".equals(sortBy)) {
             return results.stream()
-                    .sorted(Comparator.comparingDouble(p -> p.getDiscountPrice() != null ? p.getDiscountPrice() : p.getPrice()))
+                    .sorted(Comparator.comparingDouble(p -> p.getPrice() - (p.getDiscountPrice() != null ? p.getDiscountPrice() : 0.0)))
                     .toList();
         }
         if ("price_desc".equals(sortBy)) {
             return results.stream()
-                    .sorted(Comparator.comparingDouble((ProductDto p) -> p.getDiscountPrice() != null ? p.getDiscountPrice() : p.getPrice()).reversed())
+                    .sorted(Comparator.comparingDouble((ProductDto p) -> p.getPrice() - (p.getDiscountPrice() != null ? p.getDiscountPrice() : 0.0)).reversed())
                     .toList();
         }
         return results;

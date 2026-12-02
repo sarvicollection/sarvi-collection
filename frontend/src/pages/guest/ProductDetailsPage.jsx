@@ -102,8 +102,8 @@ export default function ProductDetailsPage() {
 
   const images = product.images || [];
   const mainImage = images[selectedImage]?.imageUrl;
-  const hasDiscount = product.discountPrice != null && product.discountPrice < product.price;
-  const displayPrice = hasDiscount ? product.discountPrice : product.price;
+  const hasDiscount = product.discountPrice != null && product.discountPrice > 0 && product.discountPrice < product.price;
+  const displayPrice = hasDiscount ? product.price - product.discountPrice : product.price;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -191,7 +191,7 @@ export default function ProductDetailsPage() {
                     ₹{product.price.toLocaleString('en-IN')}
                   </span>
                   <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                    Save ₹{(product.price - product.discountPrice).toLocaleString('en-IN')}
+                    Save ₹{product.discountPrice.toLocaleString('en-IN')}
                   </span>
                 </>
               )}

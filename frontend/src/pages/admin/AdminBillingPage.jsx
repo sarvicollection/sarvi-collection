@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Barcode, Search, Plus, Minus, Trash2, Printer, CheckCircle2, X } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Barcode, Search, Plus, Minus, Trash2, Printer, CheckCircle2, X, ArrowLeft } from 'lucide-react';
 import { adminApi } from '../../api/adminApi';
 import { useToast } from '../../context/ToastContext';
 import InvoicePrintable from '../../components/InvoicePrintable';
 
 export default function AdminBillingPage() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const editId = searchParams.get('edit');
   const { showToast } = useToast();
 
   const [products, setProducts] = useState([]);
@@ -12,6 +16,7 @@ export default function AdminBillingPage() {
   const [barcodeInput, setBarcodeInput] = useState('');
   const [searchInput, setSearchInput] = useState('');
 
+  const [editingBillNumber, setEditingBillNumber] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [billItems, setBillItems] = useState([]);
@@ -23,18 +28,81 @@ export default function AdminBillingPage() {
   const [savedBill, setSavedBill] = useState(null);
 
   useEffect(() => {
-    Promise.all([adminApi.getProducts(), adminApi.getSettings()])
-      .then(([prods, setts]) => {
-        setProducts(prods || []);
+    const requests = [adminApi.getProducts(), adminApi.getSettings()];
+    if (editId) {
+      requests.push(adminApi.getBillById(editId));
+    }
+
+    Promise.all(requests)
+      .then(([prods, setts, existingBill]) => {
+        const catalog = prods || [];
+        setProducts(catalog);
         setSettings(setts);
+
+        if (existingBill) {
+          setEditingBillNumber(existingBill.billNumber || '');
+          setCustomerName(
+            existingBill.customerName === 'Walk-in Customer' ? '' : existingBill.customerName || ''
+          );
+          setCustomerPhone(existingBill.customerPhone || '');
+          const mappedItems = (existingBill.items || []).map((item) => {
+            const size = item.size || '';
+            const colour = item.colour || '';
+            const prod = catalog.find((p) => p.id === item.productId);
+            let currentStock = 0;
+            if (prod) {
+              if (prod.variants?.length > 0) {
+                const variant = prod.variants.find(
+                  (v) =>
+                    (v.size || '').trim().toLowerCase() === size.trim().toLowerCase() &&
+                    (v.colour || '').trim().toLowerCase() === colour.trim().toLowerCase()
+                );
+                currentStock = variant?.stockQuantity ?? 0;
+              } else {
+                currentStock = prod.stockQuantity ?? 0;
+              }
+            }
+            const unitPrice = prod ? prod.price : item.unitPrice;
+            const discountPerUnit =
+              prod && prod.discountPrice != null && prod.discountPrice < prod.price
+                ? prod.price - prod.discountPrice
+                : 0;
+            return {
+              key: `${item.productId}__${size}__${colour}`,
+              productId: item.productId,
+              productName: item.productName,
+              barcode: item.barcode,
+              size,
+              colour,
+              unitPrice,
+              discountPerUnit,
+              quantity: item.quantity,
+              maxStock: currentStock + item.quantity,
+            };
+          });
+          const loadedProductDiscount = mappedItems.reduce(
+            (sum, i) => sum + i.discountPerUnit * i.quantity,
+            0
+          );
+          setDiscountAmount(Math.max(0, (existingBill.discountAmount ?? 0) - loadedProductDiscount));
+          setGstPercent(existingBill.gstPercent ?? 5);
+          setPaymentMethod(existingBill.paymentMethod || 'CASH');
+          setBillItems(mappedItems);
+        } else {
+          setEditingBillNumber('');
+        }
       })
-      .catch(() => showToast('Failed to load billing catalog', 'error'));
-  }, []);
+      .catch(() => showToast('Failed to load billing data', 'error'));
+  }, [editId]);
 
   const addProductToBill = (product, variant = null) => {
     const size = variant?.size || product.availableSizes?.[0] || '';
     const colour = variant?.colour || product.availableColours?.[0] || '';
-    const unitPrice = product.discountPrice != null ? product.discountPrice : product.price;
+    const unitPrice = product.price;
+    const discountPerUnit =
+      product.discountPrice != null && product.discountPrice < product.price
+        ? product.price - product.discountPrice
+        : 0;
     const maxStock = variant ? variant.stockQuantity ?? 0 : product.stockQuantity ?? 0;
 
     if (maxStock <= 0) {
@@ -64,6 +132,7 @@ export default function AdminBillingPage() {
           size,
           colour,
           unitPrice,
+          discountPerUnit,
           quantity: 1,
           maxStock,
         },
@@ -96,7 +165,12 @@ export default function AdminBillingPage() {
   };
 
   const subtotal = billItems.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
-  const safeDiscount = Math.max(0, Math.min(subtotal, Number(discountAmount || 0)));
+  const productDiscountTotal = billItems.reduce(
+    (sum, i) => sum + (i.discountPerUnit || 0) * i.quantity,
+    0
+  );
+  const extraDiscount = Math.max(0, Number(discountAmount || 0));
+  const safeDiscount = Math.max(0, Math.min(subtotal, productDiscountTotal + extraDiscount));
   const taxable = subtotal - safeDiscount;
   const gstAmount = taxable * (Number(gstPercent || 0) / 100);
   const grandTotal = taxable + gstAmount;
@@ -111,7 +185,7 @@ export default function AdminBillingPage() {
       const payload = {
         customerName: customerName || 'Walk-in Customer',
         customerPhone: customerPhone || null,
-        discountAmount: safeDiscount,
+        discountAmount: extraDiscount,
         gstPercent: Number(gstPercent || 0),
         paymentMethod,
         items: billItems.map((i) => ({
@@ -121,13 +195,19 @@ export default function AdminBillingPage() {
           quantity: i.quantity,
         })),
       };
-      const bill = await adminApi.createBill(payload);
+      const bill = editId
+        ? await adminApi.updateBill(editId, payload)
+        : await adminApi.createBill(payload);
       setSavedBill(bill);
       setBillItems([]);
       setCustomerName('');
       setCustomerPhone('');
       setDiscountAmount(0);
-      showToast(`Bill ${bill.billNumber} saved!`);
+      setEditingBillNumber('');
+      if (editId) {
+        setSearchParams({});
+      }
+      showToast(editId ? `Bill ${bill.billNumber} updated!` : `Bill ${bill.billNumber} saved!`);
       // Refresh product stock in catalog
       adminApi.getProducts().then((p) => setProducts(p || [])).catch(() => {});
 
@@ -153,11 +233,26 @@ export default function AdminBillingPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-[#4A3525]">POS Billing</h1>
-        <p className="mt-1 text-sm text-[#7A6351]">
-          Scan barcodes or search products to generate retail invoices and update stock automatically.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#4A3525]">
+            {editId ? `Edit Invoice ${editingBillNumber}` : 'POS Billing'}
+          </h1>
+          <p className="mt-1 text-sm text-[#7A6351]">
+            {editId
+              ? 'Update items, quantities, discount, GST, or customer details. Stock adjusts automatically.'
+              : 'Scan barcodes or search products to generate retail invoices and update stock automatically.'}
+          </p>
+        </div>
+        {editId && (
+          <button
+            type="button"
+            onClick={() => navigate('/admin/sales')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium border border-[#E6D5B8] bg-white text-[#5C3D2E] rounded-lg hover:bg-[#FBF7F0]"
+          >
+            <ArrowLeft className="w-4 h-4" /> Cancel Edit
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -198,13 +293,15 @@ export default function AdminBillingPage() {
               <div className="p-6 text-center text-sm text-[#8C7462]">No matching products</div>
             ) : (
               filteredProducts.map((p) => {
-                const price = p.discountPrice ?? p.price;
+                const hasOffer = p.discountPrice != null && p.discountPrice < p.price;
                 return (
                   <div key={p.id} className="p-3.5 flex items-center justify-between gap-3 hover:bg-[#FBF7F0]/60">
                     <div>
                       <p className="text-sm font-semibold text-[#4A3525]">{p.name}</p>
                       <p className="text-xs text-[#7A6351]">
-                        ₹{price.toLocaleString('en-IN')} · Stock: {p.stockQuantity ?? 0}
+                        ₹{(p.price ?? 0).toLocaleString('en-IN')}
+                        {hasOffer ? ` (Offer ₹${p.discountPrice.toLocaleString('en-IN')})` : ''}
+                        {' '}· Stock: {p.stockQuantity ?? 0}
                         {p.barcode ? ` · ${p.barcode}` : ''}
                       </p>
                       {p.variants?.length > 0 && (
@@ -284,7 +381,11 @@ export default function AdminBillingPage() {
                         <td className="px-3 py-2.5">
                           <p className="font-semibold text-[#4A3525]">{item.productName}</p>
                           <p className="text-[11px] text-[#8C7462]">
-                            ₹{item.unitPrice} {[item.size, item.colour].filter(Boolean).join(' · ')}
+                            ₹{item.unitPrice}
+                            {item.discountPerUnit > 0 ? ` (-₹${item.discountPerUnit} off)` : ''}
+                            {[item.size, item.colour].filter(Boolean).length > 0
+                              ? ` · ${[item.size, item.colour].filter(Boolean).join(' · ')}`
+                              : ''}
                           </p>
                         </td>
                         <td className="px-3 py-2.5">
@@ -317,7 +418,7 @@ export default function AdminBillingPage() {
             <div className="grid grid-cols-3 gap-3 text-sm">
               <div>
                 <label className="block text-[11px] font-semibold uppercase text-[#7A6351] mb-1">
-                  Discount (₹)
+                  Extra Discount (₹)
                 </label>
                 <input
                   type="number"
@@ -385,7 +486,7 @@ export default function AdminBillingPage() {
                 onClick={() => handleSaveBill(false)}
                 className="py-2.5 px-4 bg-[#5C3D2E] text-white text-sm font-semibold rounded-lg hover:bg-[#4A3525] disabled:bg-neutral-400"
               >
-                {saving ? 'Saving...' : 'Save Bill'}
+                {saving ? 'Saving...' : editId ? 'Update Bill' : 'Save Bill'}
               </button>
               <button
                 type="button"
@@ -393,7 +494,7 @@ export default function AdminBillingPage() {
                 onClick={() => handleSaveBill(true)}
                 className="inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-[#B8860B] text-white text-sm font-semibold rounded-lg hover:bg-[#9E7309] disabled:bg-neutral-400"
               >
-                <Printer className="w-4 h-4" /> Save &amp; Print
+                <Printer className="w-4 h-4" /> {editId ? 'Update & Print' : 'Save & Print'}
               </button>
             </div>
           </div>

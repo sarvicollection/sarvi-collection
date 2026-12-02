@@ -96,4 +96,27 @@ public class ShopSettingsService {
         cacheInvalidationService.markChangedAfterCommit("storefront");
         return saved;
     }
+
+    @Transactional(readOnly = true)
+    public boolean verifyPrivacyPin(String pin) {
+        if (pin == null) return false;
+        ShopSettings current = getSettings();
+        String expected = (current.getPrivacyPin() != null && !current.getPrivacyPin().isBlank())
+                ? current.getPrivacyPin()
+                : "1234";
+        return expected.equals(pin.trim());
+    }
+
+    @Transactional
+    public void updatePrivacyPin(String currentPin, String newPin) {
+        if (!verifyPrivacyPin(currentPin)) {
+            throw new BadRequestException("Current PIN is incorrect");
+        }
+        if (newPin == null || !newPin.trim().matches("\\d{4}")) {
+            throw new BadRequestException("New PIN must be exactly 4 digits");
+        }
+        ShopSettings current = getSettings();
+        current.setPrivacyPin(newPin.trim());
+        settingsRepository.save(current);
+    }
 }

@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Search, Eye, Printer, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Search, Eye, Printer, Pencil, Trash2, X } from 'lucide-react';
 import { adminApi } from '../../api/adminApi';
 import { useToast } from '../../context/ToastContext';
 import InvoicePrintable from '../../components/InvoicePrintable';
 
 export default function AdminSalesHistoryPage() {
+  const navigate = useNavigate();
   const { showToast } = useToast();
   const [bills, setBills] = useState([]);
   const [settings, setSettings] = useState(null);
@@ -36,6 +38,20 @@ export default function AdminSalesHistoryPage() {
   const handleReprint = (bill) => {
     setSelectedBill(bill);
     setTimeout(() => window.print(), 250);
+  };
+
+  const handleDelete = async (bill) => {
+    if (!window.confirm(`Delete invoice "${bill.billNumber}"? Stock for its items will be restored.`)) {
+      return;
+    }
+    try {
+      await adminApi.deleteBill(bill.id);
+      setBills((prev) => prev.filter((item) => item.id !== bill.id));
+      if (selectedBill?.id === bill.id) setSelectedBill(null);
+      showToast(`Invoice ${bill.billNumber} deleted and stock restored`);
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Failed to delete invoice', 'error');
+    }
   };
 
   return (
@@ -121,7 +137,7 @@ export default function AdminSalesHistoryPage() {
                     <td className="px-5 py-3.5 font-semibold text-[#4A3525]">
                       ₹{b.grandTotal.toLocaleString('en-IN')}
                     </td>
-                    <td className="px-5 py-3.5 text-right space-x-2">
+                    <td className="px-5 py-3.5 text-right space-x-1">
                       <button
                         type="button"
                         onClick={() => setSelectedBill(b)}
@@ -137,6 +153,22 @@ export default function AdminSalesHistoryPage() {
                         title="Reprint Invoice"
                       >
                         <Printer className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/admin/billing?edit=${b.id}`)}
+                        className="p-1.5 text-[#5C3D2E] hover:text-[#B8860B]"
+                        title="Edit Invoice"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(b)}
+                        className="p-1.5 text-red-600 hover:text-red-800"
+                        title="Delete Invoice"
+                      >
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </td>
                   </tr>

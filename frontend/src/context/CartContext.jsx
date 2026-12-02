@@ -25,7 +25,10 @@ export function CartProvider({ children }) {
     setItems((prev) => {
       const key = `${product.id}__${size}__${colour}`;
       const existingIndex = prev.findIndex((i) => i.key === key);
-      const unitPrice = product.discountPrice != null ? product.discountPrice : product.price;
+      const unitPrice =
+        product.discountPrice != null && product.discountPrice > 0
+          ? Math.max(0, product.price - product.discountPrice)
+          : product.price;
       const primaryImage =
         product.images?.find((img) => img.primaryImage)?.imageUrl ||
         product.images?.[0]?.imageUrl ||

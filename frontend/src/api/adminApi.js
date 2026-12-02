@@ -77,6 +77,8 @@ export const adminApi = {
     return axiosClient.get('/api/admin/bills', { params: cleanParams }).then((r) => r.data);
   },
   getBillById: (id) => axiosClient.get(`/api/admin/bills/${id}`).then((r) => r.data),
+  updateBill: (id, data) => axiosClient.put(`/api/admin/bills/${id}`, data).then((r) => r.data),
+  deleteBill: (id) => axiosClient.delete(`/api/admin/bills/${id}`),
 
   // Online Orders
   getOrders: () => axiosClient.get('/api/admin/orders').then((r) => r.data),
@@ -96,6 +98,10 @@ export const adminApi = {
       .then((r) => r.data);
   },
   deleteBannerImage: (type) => axiosClient.delete(`/api/admin/settings/image/${type}`).then((r) => r.data),
+  verifyPrivacyPin: (pin) =>
+    axiosClient.post('/api/admin/settings/verify-pin', { pin }).then((r) => r.data),
+  updatePrivacyPin: (data) =>
+    axiosClient.put('/api/admin/settings/pin', data).then((r) => r.data),
   exportBackup: () => axiosClient.get('/api/admin/backup/export').then((r) => r.data),
   restoreBackup: (data) => axiosClient.post('/api/admin/backup/restore', data).then((r) => r.data),
 };

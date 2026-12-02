@@ -34,5 +34,16 @@ public class BillController {
     public ResponseEntity<BillDto> getBillById(@PathVariable Long id) {
         return ResponseEntity.ok(billService.getBillById(id));
     }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<BillDto> updateBill(@PathVariable Long id, @Valid @RequestBody BillRequest request) {
+        return ResponseEntity.ok(billService.updateBill(id, request));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteBill(@PathVariable Long id) {
+        billService.deleteBill(id);
+        return ResponseEntity.noContent().build();
+    }
 }
 

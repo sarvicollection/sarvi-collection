@@ -16,9 +16,10 @@ export default function ProductCard({ product }) {
   const primaryImage = rawPrimary ? resolveImageUrl(rawPrimary) : '';
   const secondaryImage = product.images?.length > 1 ? resolveImageUrl(product.images[1]?.imageUrl) : null;
 
-  const hasDiscount = product.discountPrice != null && product.discountPrice < product.price;
+  const hasDiscount = product.discountPrice != null && product.discountPrice > 0 && product.discountPrice < product.price;
+  const effectivePrice = hasDiscount ? product.price - product.discountPrice : product.price;
   const discountPct = hasDiscount
-    ? Math.round(((product.price - product.discountPrice) / product.price) * 100)
+    ? Math.round((product.discountPrice / product.price) * 100)
     : 0;
   const outOfStock = (product.stockQuantity ?? 0) <= 0;
 
@@ -87,7 +88,7 @@ export default function ProductCard({ product }) {
 
           <div className="flex items-center gap-2 text-sm">
             <span className="font-bold text-[#70452B]">
-              ₹{(hasDiscount ? product.discountPrice : product.price).toLocaleString('en-IN')}
+              ₹{effectivePrice.toLocaleString('en-IN')}
             </span>
             {hasDiscount && (
               <span className="text-xs text-[#9C826C] line-through">

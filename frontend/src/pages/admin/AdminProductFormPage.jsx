@@ -311,7 +311,7 @@ export default function AdminProductFormPage() {
 
             <div>
               <label className="block text-xs font-semibold uppercase text-[#5C3D2E] mb-1">
-                Discount Price (₹)
+                Discount (₹)
               </label>
               <input
                 type="number"
@@ -319,7 +319,7 @@ export default function AdminProductFormPage() {
                 step="0.01"
                 value={form.discountPrice}
                 onChange={(e) => setForm({ ...form, discountPrice: e.target.value })}
-                placeholder="Optional offer price"
+                placeholder="Optional discount amount"
                 className="w-full px-3.5 py-2 text-sm border border-[#E6D5B8] rounded-lg focus:outline-none focus:border-[#B8860B]"
               />
             </div>

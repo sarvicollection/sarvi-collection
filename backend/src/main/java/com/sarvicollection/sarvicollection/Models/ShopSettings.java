@@ -1,5 +1,6 @@
 package com.sarvicollection.sarvicollection.Models;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.Data;
 import org.hibernate.annotations.UpdateTimestamp;
@@ -45,6 +46,9 @@ public class ShopSettings {
     private byte[] promoImageData;
 
     private String promoImageContentType;
+
+    @JsonIgnore
+    private String privacyPin = "1234";
 
     @UpdateTimestamp
     private LocalDateTime updatedAt;

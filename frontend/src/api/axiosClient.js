@@ -2,6 +2,13 @@ import axios from 'axios';
 
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3033';
 
+const cacheInvalidators = new Set();
+
+export function registerCacheInvalidator(fn) {
+  cacheInvalidators.add(fn);
+  return () => cacheInvalidators.delete(fn);
+}
+
 const axiosClient = axios.create({
   baseURL: API_BASE_URL,
   headers: {
@@ -21,7 +28,14 @@ axiosClient.interceptors.request.use(
 );
 
 axiosClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const method = (response.config?.method || 'get').toLowerCase();
+    const url = response.config?.url || '';
+    if (method !== 'get' && url.startsWith('/api/admin/')) {
+      cacheInvalidators.forEach((fn) => fn());
+    }
+    return response;
+  },
   (error) => {
     if (error.response?.status === 401 && window.location.pathname.startsWith('/admin') && window.location.pathname !== '/admin/login') {
       localStorage.removeItem('sarvi_admin_token');

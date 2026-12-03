@@ -30,12 +30,28 @@ public class ShopSettingsService {
     @Transactional(readOnly = true)
     @Cacheable(value = "storefront", key = "'public'")
     public Map<String, Object> getPublicStorefrontSettings() {
-        ShopSettings s = getSettings();
+        var summaries = settingsRepository.findPublicStorefrontSummaries();
         Map<String, Object> body = new LinkedHashMap<>();
+        if (!summaries.isEmpty()) {
+            ShopSettingsRepository.PublicStorefrontSummary s = summaries.get(0);
+            body.put("shopName", s.getShopName());
+            body.put("heroImageUrl", s.getHeroImageUrl());
+            body.put("promoImageUrl", s.getPromoImageUrl());
+            return body;
+        }
+        ShopSettings s = getSettings();
         body.put("shopName", s.getShopName());
         body.put("heroImageUrl", s.getHeroImageUrl());
         body.put("promoImageUrl", s.getPromoImageUrl());
         return body;
+    }
+
+    @Transactional(readOnly = true)
+    public ShopSettingsRepository.BannerImageProjection getBannerImage(String type) {
+        var rows = "promo".equalsIgnoreCase(type)
+                ? settingsRepository.findPromoBannerImages()
+                : settingsRepository.findHeroBannerImages();
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
     @Transactional

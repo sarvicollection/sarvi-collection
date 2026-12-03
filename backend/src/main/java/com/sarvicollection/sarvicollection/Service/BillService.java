@@ -158,9 +158,7 @@ public class BillService {
             }
 
             double unitPrice = product.getPrice();
-            double unitDiscount = (product.getDiscountPrice() != null && product.getDiscountPrice() > 0)
-                    ? Math.min(unitPrice, product.getDiscountPrice())
-                    : 0.0;
+            double unitDiscount = product.resolveUnitDiscount();
             double purchasePrice = product.getPurchasePrice() != null ? product.getPurchasePrice() : 0.0;
             double lineTotal = unitPrice * itemInput.getQuantity();
             subtotal += lineTotal;

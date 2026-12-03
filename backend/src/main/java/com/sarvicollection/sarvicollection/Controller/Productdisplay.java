@@ -37,10 +37,11 @@ public class Productdisplay {
             @RequestParam(required = false) String size,
             @RequestParam(required = false) String colour,
             @RequestParam(required = false) String brand,
-            @RequestParam(required = false, defaultValue = "newest") String sort) {
+            @RequestParam(required = false, defaultValue = "newest") String sort,
+            @RequestParam(required = false) Integer limit) {
         return ResponseEntity.ok(productservice.searchProducts(
                 search, categoryId, categorySlug, subcategoryId, subcategorySlug,
-                minPrice, maxPrice, size, colour, brand, sort, true));
+                minPrice, maxPrice, size, colour, brand, sort, true, limit));
     }
 
     @GetMapping("/api/products/{id}")
@@ -66,7 +67,7 @@ public class Productdisplay {
             } catch (Exception ignored) {}
         }
         return ResponseEntity.ok()
-                .header(HttpHeaders.CACHE_CONTROL, "public, max-age=86400")
+                .header(HttpHeaders.CACHE_CONTROL, "public, max-age=604800, immutable")
                 .contentType(mediaType)
                 .body(img.getImageData());
     }

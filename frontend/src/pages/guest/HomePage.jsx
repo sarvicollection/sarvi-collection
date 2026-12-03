@@ -28,7 +28,7 @@ export default function HomePage() {
     Promise.all([
       storeApi.getCollections().catch(() => []),
       storeApi.getCategories().catch(() => []),
-      storeApi.getProducts({ sort: 'newest' }).catch(() => []),
+      storeApi.getProducts({ sort: 'newest', limit: 8 }).catch(() => []),
       storeApi.getStorefrontSettings().catch(() => ({})),
     ])
       .then(([cols, cats, prods, sf]) => {
@@ -98,6 +98,8 @@ export default function HomePage() {
                     src={resolveImageUrl(storefront.heroImageUrl)}
                     alt="Sarvi Collection Luxury Fashion"
                     className="w-full h-full object-cover object-center"
+                    decoding="async"
+                    fetchPriority="high"
                   />
                 ) : (
                   <div className="flex flex-col items-center justify-center p-8 text-center">
@@ -166,6 +168,7 @@ export default function HomePage() {
                     alt={cat.name}
                     className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
                     loading="lazy"
+                    decoding="async"
                   />
                 ) : (
                   <div className="flex flex-col items-center justify-center text-center p-4">
@@ -223,6 +226,7 @@ export default function HomePage() {
                         alt={col.name}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                         loading="lazy"
+                        decoding="async"
                       />
                     ) : (
                       <div className="flex flex-col items-center justify-center text-center p-4">

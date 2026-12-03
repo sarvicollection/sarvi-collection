@@ -69,7 +69,7 @@ public class StoreCollectionController {
             } catch (Exception ignored) {}
         }
         return ResponseEntity.ok()
-                .header(HttpHeaders.CACHE_CONTROL, "public, max-age=86400")
+                .header(HttpHeaders.CACHE_CONTROL, "public, max-age=604800, immutable")
                 .contentType(mediaType)
                 .body(col.getImageData());
     }

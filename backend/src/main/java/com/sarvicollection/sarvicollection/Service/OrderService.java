@@ -82,7 +82,7 @@ public class OrderService {
                 productlist.save(product);
             }
 
-            double unitPrice = product.getDiscountPrice() != null ? product.getDiscountPrice() : product.getPrice();
+            double unitPrice = product.resolveEffectivePrice();
             double lineTotal = unitPrice * itemInput.getQuantity();
             total += lineTotal;
 

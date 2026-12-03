@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Plus, Trash2, Upload } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Plus, Trash2, Upload } from 'lucide-react';
 import { adminApi } from '../../api/adminApi';
 import { resolveImageUrl } from '../../api/axiosClient';
 import { useToast } from '../../context/ToastContext';
+import PinPromptModal from '../../components/PinPromptModal';
 
 export default function AdminProductFormPage() {
   const { id } = useParams();
@@ -35,8 +36,11 @@ export default function AdminProductFormPage() {
 
   const [newImageUrl, setNewImageUrl] = useState('');
   const [pendingFiles, setPendingFiles] = useState([]);
+  const [showPurchase, setShowPurchase] = useState(false);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
 
   useEffect(() => {
+    setShowPurchase(false);
     Promise.all([adminApi.getCollections(), adminApi.getCategories()])
       .then(([cols, cats]) => {
         setCollections(cols || []);
@@ -280,18 +284,48 @@ export default function AdminProductFormPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase text-[#5C3D2E] mb-1">
-                Purchase Price (₹)
-              </label>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={form.purchasePrice}
-                onChange={(e) => setForm({ ...form, purchasePrice: e.target.value })}
-                placeholder="Cost price"
-                className="w-full px-3.5 py-2 text-sm border border-[#E6D5B8] rounded-lg focus:outline-none focus:border-[#B8860B]"
-              />
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold uppercase text-[#5C3D2E]">
+                  Purchase Price (₹)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => (showPurchase ? setShowPurchase(false) : setPinModalOpen(true))}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B8860B] hover:text-[#8B6508]"
+                  title={showPurchase ? 'Hide Purchase Cost' : 'Show Purchase Cost'}
+                >
+                  {showPurchase ? (
+                    <>
+                      <EyeOff className="w-3.5 h-3.5" /> Hide
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="w-3.5 h-3.5" /> Show
+                    </>
+                  )}
+                </button>
+              </div>
+              {showPurchase ? (
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.purchasePrice}
+                  onChange={(e) => setForm({ ...form, purchasePrice: e.target.value })}
+                  placeholder="Cost price"
+                  className="w-full px-3.5 py-2 text-sm border border-[#E6D5B8] rounded-lg focus:outline-none focus:border-[#B8860B]"
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setPinModalOpen(true)}
+                  className="w-full px-3.5 py-2 text-sm text-left font-mono text-[#8C7462] bg-[#FBF7F0] border border-[#E6D5B8] rounded-lg hover:border-[#B8860B] flex items-center justify-between"
+                  title="Enter PIN to view or edit Purchase Cost"
+                >
+                  <span>₹ ••••</span>
+                  <Eye className="w-4 h-4 text-[#B8860B]" />
+                </button>
+              )}
             </div>
 
             <div>
@@ -322,6 +356,17 @@ export default function AdminProductFormPage() {
                 placeholder="Optional discount amount"
                 className="w-full px-3.5 py-2 text-sm border border-[#E6D5B8] rounded-lg focus:outline-none focus:border-[#B8860B]"
               />
+              {form.price !== '' && form.discountPrice !== '' && Number(form.discountPrice) > 0 && (
+                Number(form.discountPrice) <= Number(form.price) ? (
+                  <p className="mt-1 text-xs text-emerald-700 font-medium">
+                    Final price to pay: ₹{(Number(form.price) - Number(form.discountPrice)).toLocaleString('en-IN')}
+                  </p>
+                ) : (
+                  <p className="mt-1 text-xs text-red-600 font-medium">
+                    Discount cannot exceed selling price
+                  </p>
+                )
+              )}
             </div>
 
             <div className="sm:col-span-2 flex items-center gap-2 pt-1">
@@ -496,6 +541,13 @@ export default function AdminProductFormPage() {
           </button>
         </div>
       </form>
+      <PinPromptModal
+        open={pinModalOpen}
+        title="Unlock Purchase Cost"
+        description="Enter your 4-digit privacy PIN to view or edit purchase price."
+        onSuccess={() => setShowPurchase(true)}
+        onClose={() => setPinModalOpen(false)}
+      />
     </div>
   );
 }

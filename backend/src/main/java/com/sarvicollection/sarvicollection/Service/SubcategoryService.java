@@ -27,24 +27,24 @@ public class SubcategoryService {
     @Transactional(readOnly = true)
     @Cacheable(value = "subcategories", key = "#categoryId != null ? 'cat:' + #categoryId : 'all'")
     public List<SubcategoryDto> getActiveSubcategories(Long categoryId) {
-        List<Subcategory> list = (categoryId != null)
-                ? subcategoryRepository.findByCategoryIdAndActiveTrueOrderByDisplayOrderAscNameAsc(categoryId)
-                : subcategoryRepository.findByActiveTrueOrderByDisplayOrderAscNameAsc();
-        return list.stream().map(SubcategoryService::toDto).toList();
+        return subcategoryRepository.findSummaries(categoryId, true)
+                .stream()
+                .map(SubcategoryService::toDto)
+                .toList();
     }
 
     @Transactional(readOnly = true)
     public List<SubcategoryDto> getAllSubcategoriesAdmin(Long categoryId) {
-        List<Subcategory> list = (categoryId != null)
-                ? subcategoryRepository.findByCategoryIdOrderByDisplayOrderAscNameAsc(categoryId)
-                : subcategoryRepository.findAllByOrderByDisplayOrderAscNameAsc();
-        return list.stream().map(SubcategoryService::toDto).toList();
+        return subcategoryRepository.findSummaries(categoryId, false)
+                .stream()
+                .map(SubcategoryService::toDto)
+                .toList();
     }
 
     @Transactional(readOnly = true)
     @Cacheable(value = "subcategories", key = "'slug:' + #slug.toLowerCase()")
     public SubcategoryDto getSubcategoryBySlug(String slug) {
-        Subcategory sub = subcategoryRepository.findBySlugIgnoreCase(slug)
+        SubcategoryRepository.SubcategorySummary sub = subcategoryRepository.findSummaryBySlugIgnoreCase(slug)
                 .orElseThrow(() -> new ResourceNotFoundException("Subcategory not found: " + slug));
         return toDto(sub);
     }
@@ -133,6 +133,24 @@ public class SubcategoryService {
     public Subcategory findEntityById(Long id) {
         return subcategoryRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Subcategory not found with id: " + id));
+    }
+
+    public static SubcategoryDto toDto(SubcategoryRepository.SubcategorySummary sub) {
+        SubcategoryDto dto = new SubcategoryDto();
+        dto.setId(sub.getId());
+        dto.setName(sub.getName());
+        dto.setSlug(sub.getSlug());
+        dto.setDescription(sub.getDescription());
+        dto.setImageUrl(sub.getImageUrl());
+        dto.setActive(sub.isActive());
+        dto.setDisplayOrder(sub.getDisplayOrder());
+        dto.setProductCount(0);
+        dto.setCategoryId(sub.getCategoryId());
+        dto.setCategoryName(sub.getCategoryName() != null ? sub.getCategoryName() : sub.getCategoryProductname());
+        dto.setCategorySlug(sub.getCategorySlug());
+        dto.setCreatedAt(sub.getCreatedAt());
+        dto.setUpdatedAt(sub.getUpdatedAt());
+        return dto;
     }
 
     public static SubcategoryDto toDto(Subcategory sub) {

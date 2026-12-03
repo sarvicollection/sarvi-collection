@@ -1,5 +1,6 @@
 package com.sarvicollection.sarvicollection;
 
+import com.sarvicollection.sarvicollection.Repository.CustomerOrderRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,6 +19,9 @@ class EcommerceApiTests {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private CustomerOrderRepository customerOrderRepository;
 
     @Test
     void guestCanBrowseSeededCategoriesWithoutLogin() throws Exception {
@@ -81,7 +85,7 @@ class EcommerceApiTests {
                   "categoryId": %d,
                   "subcategoryId": %d,
                   "price": 3499,
-                  "discountPrice": 2999,
+                  "discountPrice": 500,
                   "active": true,
                   "images": [
                     {"imageUrl": "https://example.com/jacket1.jpg", "primaryImage": true, "displayOrder": 0}
@@ -166,7 +170,10 @@ class EcommerceApiTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(billPayload))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.billNumber", startsWith("INV-")))
+                .andExpect(jsonPath("$.billNumber", startsWith("SC-")))
+                .andExpect(jsonPath("$.subtotal").value(3499.0))
+                .andExpect(jsonPath("$.discountAmount").value(600.0))
+                .andExpect(jsonPath("$.grandTotal").value(3043.95))
                 .andExpect(jsonPath("$.paymentMethod").value("UPI"));
 
         mockMvc.perform(get("/api/admin/dashboard/stats")
@@ -193,7 +200,7 @@ class EcommerceApiTests {
                   "categoryId": %d,
                   "subcategoryId": %d,
                   "price": 3999,
-                  "discountPrice": 3299,
+                  "discountPrice": 700,
                   "active": true
                 }
                 """.formatted(catId, subId);
@@ -204,7 +211,7 @@ class EcommerceApiTests {
                         .content(updatePayload))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.price").value(3999.0))
-                .andExpect(jsonPath("$.discountPrice").value(3299.0));
+                .andExpect(jsonPath("$.discountPrice").value(700.0));
 
         mockMvc.perform(get("/api/products/" + productId))
                 .andExpect(status().isOk())
@@ -217,6 +224,188 @@ class EcommerceApiTests {
 
         mockMvc.perform(get("/api/products/" + productId))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void productDiscountSubtractsFromPriceInOrdersAndPosBills() throws Exception {
+        MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"Admin@123\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String token = extractJsonString(loginResult.getResponse().getContentAsString(), "token");
+
+        MvcResult catsResult = mockMvc.perform(get("/api/categories"))
+                .andExpect(status().isOk())
+                .andReturn();
+        Long catId = extractJsonLong(catsResult.getResponse().getContentAsString(), "id");
+
+        // Negative or excessive discount should be rejected
+        mockMvc.perform(post("/api/admin/products")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Invalid Neg","categoryId":%d,"price":800,"discountPrice":-10,"stockQuantity":5}
+                                """.formatted(catId)))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/admin/products")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Invalid Over","categoryId":%d,"price":800,"discountPrice":900,"stockQuantity":5}
+                                """.formatted(catId)))
+                .andExpect(status().isBadRequest());
+
+        // Create product: price 800, discount 20 => final payable 780
+        MvcResult prodResult = mockMvc.perform(post("/api/admin/products")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Jean Pant","categoryId":%d,"price":800,"discountPrice":20,"stockQuantity":10,"active":true}
+                                """.formatted(catId)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        Long productId = extractJsonLong(prodResult.getResponse().getContentAsString(), "id");
+        Long orderId = null;
+        Long billId = null;
+
+        try {
+            // Filter uses effective price (800 - 20 = 780)
+            mockMvc.perform(get("/api/products")
+                            .param("search", "Jean Pant")
+                            .param("minPrice", "780")
+                            .param("maxPrice", "780"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$", hasSize(1)))
+                    .andExpect(jsonPath("$[0].id").value(productId));
+
+            // Guest order charges 800 - 20 = 780 per unit
+            MvcResult orderResult = mockMvc.perform(post("/api/orders")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {
+                                      "customerName": "Test Buyer",
+                                      "customerEmail": "buyer@example.com",
+                                      "customerPhone": "9876543210",
+                                      "shippingAddress": "12 MG Road",
+                                      "city": "Bengaluru",
+                                      "postalCode": "560001",
+                                      "paymentMethod": "COD",
+                                      "items": [{"productId": %d, "quantity": 1}]
+                                    }
+                                    """.formatted(productId)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.totalAmount").value(780.0))
+                    .andExpect(jsonPath("$.items[0].unitPrice").value(780.0))
+                    .andReturn();
+            orderId = extractJsonLong(orderResult.getResponse().getContentAsString(), "id");
+
+            // POS bill calculates subtotal 800, discount 20, grandTotal 780
+            MvcResult billResult = mockMvc.perform(post("/api/admin/bills")
+                            .header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {
+                                      "customerName": "Walk-in",
+                                      "discountAmount": 0,
+                                      "gstPercent": 0,
+                                      "paymentMethod": "CASH",
+                                      "items": [{"productId": %d, "quantity": 1}]
+                                    }
+                                    """.formatted(productId)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.subtotal").value(800.0))
+                    .andExpect(jsonPath("$.discountAmount").value(20.0))
+                    .andExpect(jsonPath("$.grandTotal").value(780.0))
+                    .andReturn();
+            billId = extractJsonLong(billResult.getResponse().getContentAsString(), "id");
+        } finally {
+            if (billId != null) {
+                mockMvc.perform(delete("/api/admin/bills/" + billId)
+                        .header("Authorization", "Bearer " + token));
+            }
+            if (orderId != null) {
+                customerOrderRepository.deleteById(orderId);
+            }
+            mockMvc.perform(delete("/api/admin/products/" + productId)
+                    .header("Authorization", "Bearer " + token));
+        }
+    }
+
+    @Test
+    void limitPriceSortAndStorefrontEndpointsWorkWithoutLoadingBlobs() throws Exception {
+        MvcResult loginResult = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"Admin@123\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String token = extractJsonString(loginResult.getResponse().getContentAsString(), "token");
+
+        MvcResult catsResult = mockMvc.perform(get("/api/categories"))
+                .andExpect(status().isOk())
+                .andReturn();
+        Long catId = extractJsonLong(catsResult.getResponse().getContentAsString(), "id");
+
+        MvcResult p1Result = mockMvc.perform(post("/api/admin/products")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Perf Tee High","categoryId":%d,"price":1000,"discountPrice":100,"stockQuantity":5,"active":true}
+                                """.formatted(catId)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        Long p1Id = extractJsonLong(p1Result.getResponse().getContentAsString(), "id");
+
+        MvcResult p2Result = mockMvc.perform(post("/api/admin/products")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Perf Tee Low","categoryId":%d,"price":800,"discountPrice":200,"stockQuantity":5,"active":true}
+                                """.formatted(catId)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        Long p2Id = extractJsonLong(p2Result.getResponse().getContentAsString(), "id");
+
+        try {
+            mockMvc.perform(get("/api/products")
+                            .param("search", "Perf Tee")
+                            .param("sort", "price_asc")
+                            .param("limit", "1"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$", hasSize(1)))
+                    .andExpect(jsonPath("$[0].id").value(p2Id));
+
+            mockMvc.perform(get("/api/products")
+                            .param("search", "Perf Tee")
+                            .param("sort", "price_desc")
+                            .param("limit", "1"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$", hasSize(1)))
+                    .andExpect(jsonPath("$[0].id").value(p1Id));
+
+            mockMvc.perform(get("/api/collections"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$", not(empty())));
+
+            mockMvc.perform(get("/api/subcategories"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$", not(empty())));
+
+            mockMvc.perform(get("/api/storefront/settings"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.shopName", not(emptyString())));
+
+            mockMvc.perform(get("/api/admin/categories")
+                            .header("Authorization", "Bearer " + token))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$", not(empty())));
+        } finally {
+            mockMvc.perform(delete("/api/admin/products/" + p1Id)
+                    .header("Authorization", "Bearer " + token));
+            mockMvc.perform(delete("/api/admin/products/" + p2Id)
+                    .header("Authorization", "Bearer " + token));
+        }
     }
 
     private String extractJsonString(String json, String field) {

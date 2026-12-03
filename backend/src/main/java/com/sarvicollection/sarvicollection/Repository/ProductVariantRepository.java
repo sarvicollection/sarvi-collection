@@ -9,6 +9,7 @@ import java.util.Optional;
 
 public interface ProductVariantRepository extends JpaRepository<ProductVariant, Long> {
     List<ProductVariant> findByProductId(Long productId);
+    List<ProductVariant> findByProductIdInOrderByIdAsc(List<Long> productIds);
     Optional<ProductVariant> findByProductIdAndSizeIgnoreCaseAndColourIgnoreCase(Long productId, String size, String colour);
 
     @Query("SELECT DISTINCT v.size FROM ProductVariant v WHERE v.size IS NOT NULL AND v.size <> '' ORDER BY v.size")

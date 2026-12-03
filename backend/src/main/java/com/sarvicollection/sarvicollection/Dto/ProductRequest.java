@@ -29,6 +29,7 @@ public class ProductRequest {
     @Min(value = 0, message = "Price must be non-negative")
     private double price;
 
+    @Min(value = 0, message = "Discount amount must be non-negative")
     private Double discountPrice;
 
     private String brand;

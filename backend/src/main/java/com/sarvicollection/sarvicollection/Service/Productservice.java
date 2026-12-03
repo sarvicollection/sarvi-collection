@@ -8,19 +8,18 @@ import com.sarvicollection.sarvicollection.Exception.BadRequestException;
 import com.sarvicollection.sarvicollection.Exception.ResourceNotFoundException;
 import com.sarvicollection.sarvicollection.Models.*;
 import com.sarvicollection.sarvicollection.Repository.*;
-import jakarta.persistence.criteria.Join;
-import jakarta.persistence.criteria.JoinType;
-import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Tuple;
+import jakarta.persistence.TypedQuery;
+import jakarta.persistence.criteria.*;
 import lombok.RequiredArgsConstructor;
-import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.time.LocalDateTime;
 import java.util.*;
 
 @Service
@@ -36,17 +35,12 @@ public class Productservice {
     private final CustomerOrderRepository customerOrderRepository;
     private final BillRepository billRepository;
     private final CacheInvalidationService cacheInvalidationService;
+    private final EntityManager entityManager;
 
     public List<Productbase> getallproduct() {
         return productlist.findAll();
     }
 
-    @Transactional(readOnly = true)
-    @Cacheable(
-            value = "products_list",
-            condition = "#activeOnly",
-            key = "T(String).format('%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s', #search, #categoryId, #categorySlug, #subcategoryId, #subcategorySlug, #minPrice, #maxPrice, #size, #colour, #brand, #sortBy)"
-    )
     public List<ProductDto> searchProducts(
             String search,
             Long categoryId,
@@ -61,96 +55,264 @@ public class Productservice {
             String sortBy,
             boolean activeOnly
     ) {
-        Specification<Productbase> spec = (root, query, cb) -> {
-            if (query != null) {
-                query.distinct(true);
-            }
-            List<Predicate> predicates = new ArrayList<>();
+        return searchProducts(
+                search, categoryId, categorySlug, subcategoryId, subcategorySlug,
+                minPrice, maxPrice, size, colour, brand, sortBy, activeOnly, null);
+    }
 
-            if (activeOnly) {
-                predicates.add(cb.isTrue(root.get("active")));
-            }
-            if (search != null && !search.isBlank()) {
-                String pattern = "%" + search.trim().toLowerCase() + "%";
-                predicates.add(cb.or(
-                        cb.like(cb.lower(root.get("name")), pattern),
-                        cb.like(cb.lower(cb.coalesce(root.get("brand"), "")), pattern),
-                        cb.like(cb.lower(cb.coalesce(root.get("description"), "")), pattern)
-                ));
-            }
-            if (categoryId != null) {
-                predicates.add(cb.equal(root.get("category").get("id"), categoryId));
-            }
-            if (categorySlug != null && !categorySlug.isBlank()) {
-                predicates.add(cb.equal(cb.lower(root.get("category").get("slug")), categorySlug.trim().toLowerCase()));
-            }
-            if (subcategoryId != null) {
-                predicates.add(cb.equal(root.get("subcategory").get("id"), subcategoryId));
-            }
-            if (subcategorySlug != null && !subcategorySlug.isBlank()) {
-                predicates.add(cb.equal(cb.lower(root.get("subcategory").get("slug")), subcategorySlug.trim().toLowerCase()));
-            }
-            if (brand != null && !brand.isBlank()) {
-                predicates.add(cb.equal(cb.lower(root.get("brand")), brand.trim().toLowerCase()));
-            }
-            if (minPrice != null) {
-                predicates.add(cb.greaterThanOrEqualTo(
-                        cb.diff(root.get("price"), cb.coalesce(root.get("discountPrice"), 0.0)), minPrice));
-            }
-            if (maxPrice != null) {
-                predicates.add(cb.lessThanOrEqualTo(
-                        cb.diff(root.get("price"), cb.coalesce(root.get("discountPrice"), 0.0)), maxPrice));
-            }
-            if ((size != null && !size.isBlank()) || (colour != null && !colour.isBlank())) {
-                Join<Productbase, ProductVariant> variantJoin = root.join("variants", JoinType.INNER);
-                if (size != null && !size.isBlank()) {
-                    predicates.add(cb.equal(cb.lower(variantJoin.get("size")), size.trim().toLowerCase()));
-                }
-                if (colour != null && !colour.isBlank()) {
-                    predicates.add(cb.equal(cb.lower(variantJoin.get("colour")), colour.trim().toLowerCase()));
-                }
-            }
+    @Transactional(readOnly = true)
+    @Cacheable(
+            value = "products_list",
+            condition = "#activeOnly",
+            key = "T(String).format('%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s', #search, #categoryId, #categorySlug, #subcategoryId, #subcategorySlug, #minPrice, #maxPrice, #size, #colour, #brand, #sortBy, #limit)"
+    )
+    public List<ProductDto> searchProducts(
+            String search,
+            Long categoryId,
+            String categorySlug,
+            Long subcategoryId,
+            String subcategorySlug,
+            Double minPrice,
+            Double maxPrice,
+            String size,
+            String colour,
+            String brand,
+            String sortBy,
+            boolean activeOnly,
+            Integer limit
+    ) {
+        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+        CriteriaQuery<Tuple> cq = cb.createTupleQuery();
+        Root<Productbase> root = cq.from(Productbase.class);
+        Join<Productbase, StoreCollection> colJoin = root.join("collection", JoinType.LEFT);
+        Join<Productbase, Category> catJoin = root.join("category", JoinType.LEFT);
+        Join<Productbase, Subcategory> subJoin = root.join("subcategory", JoinType.LEFT);
 
-            return cb.and(predicates.toArray(new Predicate[0]));
+        Expression<Double> effectivePriceExpr = cb.diff(
+                root.get("price"),
+                cb.coalesce(root.get("discountPrice"), 0.0)
+        );
+
+        List<Predicate> predicates = new ArrayList<>();
+        if (activeOnly) {
+            predicates.add(cb.isTrue(root.get("active")));
+        }
+        if (search != null && !search.isBlank()) {
+            String pattern = "%" + search.trim().toLowerCase() + "%";
+            predicates.add(cb.or(
+                    cb.like(cb.lower(root.get("name")), pattern),
+                    cb.like(cb.lower(cb.coalesce(root.get("brand"), "")), pattern),
+                    cb.like(cb.lower(cb.coalesce(root.get("description"), "")), pattern)
+            ));
+        }
+        if (categoryId != null) {
+            predicates.add(cb.equal(catJoin.get("id"), categoryId));
+        }
+        if (categorySlug != null && !categorySlug.isBlank()) {
+            predicates.add(cb.equal(cb.lower(catJoin.get("slug")), categorySlug.trim().toLowerCase()));
+        }
+        if (subcategoryId != null) {
+            predicates.add(cb.equal(subJoin.get("id"), subcategoryId));
+        }
+        if (subcategorySlug != null && !subcategorySlug.isBlank()) {
+            predicates.add(cb.equal(cb.lower(subJoin.get("slug")), subcategorySlug.trim().toLowerCase()));
+        }
+        if (brand != null && !brand.isBlank()) {
+            predicates.add(cb.equal(cb.lower(root.get("brand")), brand.trim().toLowerCase()));
+        }
+        if (minPrice != null) {
+            predicates.add(cb.greaterThanOrEqualTo(effectivePriceExpr, minPrice));
+        }
+        if (maxPrice != null) {
+            predicates.add(cb.lessThanOrEqualTo(effectivePriceExpr, maxPrice));
+        }
+        if ((size != null && !size.isBlank()) || (colour != null && !colour.isBlank())) {
+            Subquery<Long> variantSubquery = cq.subquery(Long.class);
+            Root<ProductVariant> vRoot = variantSubquery.from(ProductVariant.class);
+            List<Predicate> vPredicates = new ArrayList<>();
+            vPredicates.add(cb.equal(vRoot.get("product"), root));
+            if (size != null && !size.isBlank()) {
+                vPredicates.add(cb.equal(cb.lower(vRoot.get("size")), size.trim().toLowerCase()));
+            }
+            if (colour != null && !colour.isBlank()) {
+                vPredicates.add(cb.equal(cb.lower(vRoot.get("colour")), colour.trim().toLowerCase()));
+            }
+            variantSubquery.select(cb.literal(1L)).where(vPredicates.toArray(new Predicate[0]));
+            predicates.add(cb.exists(variantSubquery));
+        }
+
+        String effectiveSort = sortBy != null ? sortBy : "newest";
+        Order sortOrder = switch (effectiveSort) {
+            case "price_asc" -> cb.asc(effectivePriceExpr);
+            case "price_desc" -> cb.desc(effectivePriceExpr);
+            case "name_asc" -> cb.asc(root.get("name"));
+            default -> cb.desc(root.get("createdAt"));
         };
 
-        Sort sort = switch (sortBy != null ? sortBy : "newest") {
-            case "price_asc" -> Sort.by(Sort.Direction.ASC, "price");
-            case "price_desc" -> Sort.by(Sort.Direction.DESC, "price");
-            case "name_asc" -> Sort.by(Sort.Direction.ASC, "name");
-            default -> Sort.by(Sort.Direction.DESC, "createdAt");
-        };
-
-        List<ProductDto> results = productlist.findAll(spec, sort).stream()
-                .map(this::toDto)
-                .toList();
-
-        // Refine sort for discountPrice effective pricing when sorting by price
-        if ("price_asc".equals(sortBy)) {
-            return results.stream()
-                    .sorted(Comparator.comparingDouble(p -> p.getPrice() - (p.getDiscountPrice() != null ? p.getDiscountPrice() : 0.0)))
-                    .toList();
-        }
-        if ("price_desc".equals(sortBy)) {
-            return results.stream()
-                    .sorted(Comparator.comparingDouble((ProductDto p) -> p.getPrice() - (p.getDiscountPrice() != null ? p.getDiscountPrice() : 0.0)).reversed())
-                    .toList();
-        }
-        return results;
+        return executeScalarProductQuery(cq, root, colJoin, catJoin, subJoin, predicates, List.of(sortOrder, cb.desc(root.get("id"))), limit);
     }
 
     @Transactional(readOnly = true)
     @Cacheable(value = "product", key = "#id")
     public ProductDto getProductById(Long id) {
-        Productbase product = findEntityById(id);
-        return toDto(product);
+        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+        CriteriaQuery<Tuple> cq = cb.createTupleQuery();
+        Root<Productbase> root = cq.from(Productbase.class);
+        Join<Productbase, StoreCollection> colJoin = root.join("collection", JoinType.LEFT);
+        Join<Productbase, Category> catJoin = root.join("category", JoinType.LEFT);
+        Join<Productbase, Subcategory> subJoin = root.join("subcategory", JoinType.LEFT);
+
+        List<ProductDto> results = executeScalarProductQuery(
+                cq, root, colJoin, catJoin, subJoin,
+                List.of(cb.equal(root.get("id"), id)),
+                List.of(),
+                1
+        );
+        if (results.isEmpty()) {
+            throw new ResourceNotFoundException("Product not found with id: " + id);
+        }
+        return results.get(0);
     }
 
     @Transactional(readOnly = true)
     public ProductDto getProductByBarcode(String barcode) {
-        Productbase product = productlist.findFirstByBarcodeIgnoreCase(barcode.trim())
-                .orElseThrow(() -> new ResourceNotFoundException("No product found with barcode: " + barcode));
-        return toDto(product);
+        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+        CriteriaQuery<Tuple> cq = cb.createTupleQuery();
+        Root<Productbase> root = cq.from(Productbase.class);
+        Join<Productbase, StoreCollection> colJoin = root.join("collection", JoinType.LEFT);
+        Join<Productbase, Category> catJoin = root.join("category", JoinType.LEFT);
+        Join<Productbase, Subcategory> subJoin = root.join("subcategory", JoinType.LEFT);
+
+        List<ProductDto> results = executeScalarProductQuery(
+                cq, root, colJoin, catJoin, subJoin,
+                List.of(cb.equal(cb.lower(root.get("barcode")), barcode.trim().toLowerCase())),
+                List.of(),
+                1
+        );
+        if (results.isEmpty()) {
+            throw new ResourceNotFoundException("No product found with barcode: " + barcode);
+        }
+        return results.get(0);
+    }
+
+    private List<ProductDto> executeScalarProductQuery(
+            CriteriaQuery<Tuple> cq,
+            Root<Productbase> root,
+            Join<Productbase, StoreCollection> colJoin,
+            Join<Productbase, Category> catJoin,
+            Join<Productbase, Subcategory> subJoin,
+            List<Predicate> predicates,
+            List<Order> orders,
+            Integer limit
+    ) {
+        cq.multiselect(
+                root.get("id").alias("id"),
+                root.get("name").alias("name"),
+                root.get("description").alias("description"),
+                root.get("barcode").alias("barcode"),
+                root.get("purchasePrice").alias("purchasePrice"),
+                root.get("price").alias("price"),
+                root.get("discountPrice").alias("discountPrice"),
+                root.get("brand").alias("brand"),
+                root.get("stockQuantity").alias("stockQuantity"),
+                root.get("active").alias("active"),
+                root.get("createdAt").alias("createdAt"),
+                root.get("updatedAt").alias("updatedAt"),
+                colJoin.get("id").alias("collectionId"),
+                colJoin.get("name").alias("collectionName"),
+                colJoin.get("slug").alias("collectionSlug"),
+                catJoin.get("id").alias("categoryId"),
+                catJoin.get("name").alias("categoryName"),
+                catJoin.get("productname").alias("categoryProductname"),
+                catJoin.get("slug").alias("categorySlug"),
+                subJoin.get("id").alias("subcategoryId"),
+                subJoin.get("name").alias("subcategoryName"),
+                subJoin.get("slug").alias("subcategorySlug")
+        );
+        if (!predicates.isEmpty()) {
+            cq.where(predicates.toArray(new Predicate[0]));
+        }
+        if (!orders.isEmpty()) {
+            cq.orderBy(orders);
+        }
+
+        TypedQuery<Tuple> typedQuery = entityManager.createQuery(cq);
+        if (limit != null && limit > 0) {
+            typedQuery.setMaxResults(Math.min(limit, 100));
+        }
+
+        List<Tuple> rows = typedQuery.getResultList();
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+
+        List<ProductDto> dtos = new ArrayList<>(rows.size());
+        Map<Long, Integer> fallbackStockById = new HashMap<>(rows.size());
+        for (Tuple row : rows) {
+            Long id = row.get("id", Long.class);
+            ProductDto dto = new ProductDto();
+            dto.setId(id);
+            dto.setName(row.get("name", String.class));
+            dto.setDescription(row.get("description", String.class));
+            dto.setBarcode(row.get("barcode", String.class));
+            dto.setPurchasePrice(row.get("purchasePrice", Double.class));
+            Double priceVal = row.get("price", Double.class);
+            dto.setPrice(priceVal != null ? priceVal : 0.0);
+            dto.setDiscountPrice(row.get("discountPrice", Double.class));
+            dto.setBrand(row.get("brand", String.class));
+            Boolean activeVal = row.get("active", Boolean.class);
+            dto.setActive(Boolean.TRUE.equals(activeVal));
+            dto.setCreatedAt(row.get("createdAt", LocalDateTime.class));
+            dto.setUpdatedAt(row.get("updatedAt", LocalDateTime.class));
+
+            dto.setCollectionId(row.get("collectionId", Long.class));
+            dto.setCollectionName(row.get("collectionName", String.class));
+            dto.setCollectionSlug(row.get("collectionSlug", String.class));
+
+            dto.setCategoryId(row.get("categoryId", Long.class));
+            String catName = row.get("categoryName", String.class);
+            dto.setCategoryName(catName != null ? catName : row.get("categoryProductname", String.class));
+            dto.setCategorySlug(row.get("categorySlug", String.class));
+
+            dto.setSubcategoryId(row.get("subcategoryId", Long.class));
+            dto.setSubcategoryName(row.get("subcategoryName", String.class));
+            dto.setSubcategorySlug(row.get("subcategorySlug", String.class));
+
+            Integer stockQty = row.get("stockQuantity", Integer.class);
+            fallbackStockById.put(id, stockQty != null ? stockQty : 0);
+            dtos.add(dto);
+        }
+
+        hydrateImagesAndVariants(dtos, fallbackStockById);
+        return dtos;
+    }
+
+    private void hydrateImagesAndVariants(List<ProductDto> dtos, Map<Long, Integer> fallbackStockById) {
+        List<Long> productIds = dtos.stream().map(ProductDto::getId).toList();
+
+        Map<Long, List<ProductImageDto>> imagesByProductId = new HashMap<>();
+        for (ProductImageRepository.ProductImageMeta img : productImageRepository.findMetadataByProductIds(productIds)) {
+            ProductImageDto imgDto = new ProductImageDto();
+            imgDto.setId(img.getId());
+            imgDto.setImageUrl(img.getImageUrl());
+            imgDto.setAltText(img.getAltText());
+            imgDto.setPrimaryImage(img.isPrimaryImage());
+            imgDto.setDisplayOrder(img.getDisplayOrder());
+            imagesByProductId.computeIfAbsent(img.getProductId(), k -> new ArrayList<>()).add(imgDto);
+        }
+
+        Map<Long, List<ProductVariant>> variantsByProductId = new HashMap<>();
+        for (ProductVariant v : productVariantRepository.findByProductIdInOrderByIdAsc(productIds)) {
+            if (v.getProduct() != null) {
+                variantsByProductId.computeIfAbsent(v.getProduct().getId(), k -> new ArrayList<>()).add(v);
+            }
+        }
+
+        for (ProductDto dto : dtos) {
+            dto.setImages(imagesByProductId.getOrDefault(dto.getId(), List.of()));
+            populateVariants(dto, variantsByProductId.getOrDefault(dto.getId(), List.of()),
+                    fallbackStockById.getOrDefault(dto.getId(), 0));
+        }
     }
 
     @Transactional
@@ -290,8 +452,11 @@ public class Productservice {
             }
         }
 
+        if (request.getDiscountPrice() != null && request.getDiscountPrice() < 0) {
+            throw new BadRequestException("Discount amount cannot be negative");
+        }
         if (request.getDiscountPrice() != null && request.getDiscountPrice() > request.getPrice()) {
-            throw new BadRequestException("Discount price cannot be greater than regular price");
+            throw new BadRequestException("Discount amount cannot be greater than regular price");
         }
 
         product.setName(request.getName().trim());
@@ -399,13 +564,18 @@ public class Productservice {
             dto.setImages(p.getImages().stream().map(this::toImageDto).toList());
         }
 
+        populateVariants(dto, p.getVariants(), p.getStockQuantity() != null ? p.getStockQuantity() : 0);
+        return dto;
+    }
+
+    private void populateVariants(ProductDto dto, List<ProductVariant> variants, int fallbackStock) {
         Set<String> sizes = new LinkedHashSet<>();
         Set<String> colours = new LinkedHashSet<>();
         int variantTotalStock = 0;
 
-        if (p.getVariants() != null && !p.getVariants().isEmpty()) {
+        if (variants != null && !variants.isEmpty()) {
             List<ProductVariantDto> variantDtos = new ArrayList<>();
-            for (ProductVariant v : p.getVariants()) {
+            for (ProductVariant v : variants) {
                 ProductVariantDto vDto = new ProductVariantDto();
                 vDto.setId(v.getId());
                 vDto.setSize(v.getSize());
@@ -423,12 +593,11 @@ public class Productservice {
             dto.setVariants(variantDtos);
             dto.setStockQuantity(variantTotalStock);
         } else {
-            dto.setStockQuantity(p.getStockQuantity() != null ? p.getStockQuantity() : 0);
+            dto.setStockQuantity(fallbackStock);
         }
 
         dto.setAvailableSizes(new ArrayList<>(sizes));
         dto.setAvailableColours(new ArrayList<>(colours));
-        return dto;
     }
 
     private ProductImageDto toImageDto(ProductImage img) {

@@ -85,4 +85,22 @@ public class Productbase {
 
     @UpdateTimestamp
     private LocalDateTime updatedAt;
+
+    /**
+     * Returns the per-unit discount amount clamped to {@code [0, price]}.
+     * {@code discountPrice} stores the fixed rupee discount subtracted from {@code price}.
+     */
+    @Transient
+    public double resolveUnitDiscount() {
+        if (discountPrice == null || discountPrice <= 0) {
+            return 0.0;
+        }
+        return Math.min(Math.max(0.0, price), discountPrice);
+    }
+
+    /** Returns the effective selling price per unit after subtracting {@link #resolveUnitDiscount()}. */
+    @Transient
+    public double resolveEffectivePrice() {
+        return Math.max(0.0, price - resolveUnitDiscount());
+    }
 }

@@ -5,6 +5,13 @@ import { adminApi } from '../../api/adminApi';
 import { useToast } from '../../context/ToastContext';
 import InvoicePrintable from '../../components/InvoicePrintable';
 
+function getProductDiscountPerUnit(product, unitPrice = product?.price ?? 0) {
+  if (!product || product.discountPrice == null || product.discountPrice <= 0) {
+    return 0;
+  }
+  return Math.min(Math.max(0, unitPrice), product.discountPrice);
+}
+
 export default function AdminBillingPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -63,10 +70,7 @@ export default function AdminBillingPage() {
               }
             }
             const unitPrice = prod ? prod.price : item.unitPrice;
-            const discountPerUnit =
-              prod && prod.discountPrice != null && prod.discountPrice < prod.price
-                ? prod.price - prod.discountPrice
-                : 0;
+            const discountPerUnit = getProductDiscountPerUnit(prod, unitPrice);
             return {
               key: `${item.productId}__${size}__${colour}`,
               productId: item.productId,
@@ -99,10 +103,7 @@ export default function AdminBillingPage() {
     const size = variant?.size || product.availableSizes?.[0] || '';
     const colour = variant?.colour || product.availableColours?.[0] || '';
     const unitPrice = product.price;
-    const discountPerUnit =
-      product.discountPrice != null && product.discountPrice < product.price
-        ? product.price - product.discountPrice
-        : 0;
+    const discountPerUnit = getProductDiscountPerUnit(product, unitPrice);
     const maxStock = variant ? variant.stockQuantity ?? 0 : product.stockQuantity ?? 0;
 
     if (maxStock <= 0) {
@@ -293,14 +294,18 @@ export default function AdminBillingPage() {
               <div className="p-6 text-center text-sm text-[#8C7462]">No matching products</div>
             ) : (
               filteredProducts.map((p) => {
-                const hasOffer = p.discountPrice != null && p.discountPrice < p.price;
+                const discountPerUnit = getProductDiscountPerUnit(p);
+                const hasOffer = discountPerUnit > 0;
+                const offerPrice = Math.max(0, (p.price ?? 0) - discountPerUnit);
                 return (
                   <div key={p.id} className="p-3.5 flex items-center justify-between gap-3 hover:bg-[#FBF7F0]/60">
                     <div>
                       <p className="text-sm font-semibold text-[#4A3525]">{p.name}</p>
                       <p className="text-xs text-[#7A6351]">
                         ₹{(p.price ?? 0).toLocaleString('en-IN')}
-                        {hasOffer ? ` (Offer ₹${p.discountPrice.toLocaleString('en-IN')})` : ''}
+                        {hasOffer
+                          ? ` (Offer ₹${offerPrice.toLocaleString('en-IN')} · -₹${discountPerUnit.toLocaleString('en-IN')} off)`
+                          : ''}
                         {' '}· Stock: {p.stockQuantity ?? 0}
                         {p.barcode ? ` · ${p.barcode}` : ''}
                       </p>

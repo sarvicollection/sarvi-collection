@@ -9,23 +9,25 @@ import com.sarvicollection.sarvicollection.Models.Category;
 import com.sarvicollection.sarvicollection.Models.StoreCollection;
 import com.sarvicollection.sarvicollection.Models.Subcategory;
 import com.sarvicollection.sarvicollection.Repository.Categorybase;
+import com.sarvicollection.sarvicollection.Repository.Productlist;
 import com.sarvicollection.sarvicollection.Repository.StoreCollectionRepository;
+import com.sarvicollection.sarvicollection.Repository.SubcategoryRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.util.Comparator;
-import java.util.List;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
 public class Categoryservice {
 
     private final Categorybase categorybase;
+    private final SubcategoryRepository subcategoryRepository;
+    private final Productlist productlist;
     private final StoreCollectionRepository collectionRepository;
     private final CacheInvalidationService cacheInvalidationService;
 
@@ -40,18 +42,16 @@ public class Categoryservice {
     @Transactional(readOnly = true)
     @Cacheable(value = "categories", key = "'active'")
     public List<CategoryDto> getActiveCategories() {
-        return categorybase.findByActiveTrueOrderByDisplayOrderAscNameAsc()
-                .stream()
-                .map(c -> toDto(c, true))
-                .toList();
+        return buildDtosFromSummaries(categorybase.findActiveSummaries(), true, Map.of());
     }
 
     @Transactional(readOnly = true)
     public List<CategoryDto> getAllCategoriesAdmin() {
-        return categorybase.findAllByOrderByDisplayOrderAscNameAsc()
-                .stream()
-                .map(c -> toDto(c, false))
-                .toList();
+        Map<Long, Integer> counts = new HashMap<>();
+        for (Productlist.CategoryProductCount row : productlist.countProductsByCategory()) {
+            counts.put(row.getCategoryId(), (int) row.getProductCount());
+        }
+        return buildDtosFromSummaries(categorybase.findAllSummaries(), false, counts);
     }
 
     @Transactional(readOnly = true)
@@ -64,9 +64,45 @@ public class Categoryservice {
     @Transactional(readOnly = true)
     @Cacheable(value = "categories", key = "'slug:' + #slug.toLowerCase()")
     public CategoryDto getCategoryBySlug(String slug) {
-        Category category = categorybase.findBySlugIgnoreCase(slug)
+        Categorybase.CategorySummary summary = categorybase.findSummaryBySlugIgnoreCase(slug)
                 .orElseThrow(() -> new ResourceNotFoundException("Category not found: " + slug));
-        return toDto(category, true);
+        return buildDtosFromSummaries(List.of(summary), true, Map.of()).get(0);
+    }
+
+    private List<CategoryDto> buildDtosFromSummaries(
+            List<Categorybase.CategorySummary> summaries,
+            boolean activeSubcategoriesOnly,
+            Map<Long, Integer> productCountsByCategoryId) {
+        if (summaries.isEmpty()) {
+            return List.of();
+        }
+        List<Long> categoryIds = summaries.stream().map(Categorybase.CategorySummary::getId).toList();
+        Map<Long, List<SubcategoryDto>> subsByCatId = new HashMap<>();
+        for (SubcategoryRepository.SubcategorySummary sub : subcategoryRepository.findSummariesByCategoryIds(categoryIds, activeSubcategoriesOnly)) {
+            subsByCatId.computeIfAbsent(sub.getCategoryId(), k -> new ArrayList<>())
+                    .add(SubcategoryService.toDto(sub));
+        }
+
+        List<CategoryDto> result = new ArrayList<>(summaries.size());
+        for (Categorybase.CategorySummary summary : summaries) {
+            CategoryDto dto = new CategoryDto();
+            dto.setId(summary.getId());
+            dto.setName(summary.getName() != null ? summary.getName() : summary.getProductname());
+            dto.setSlug(summary.getSlug());
+            dto.setDescription(summary.getDescription());
+            dto.setImageUrl(summary.getImageUrl());
+            dto.setActive(summary.isActive());
+            dto.setDisplayOrder(summary.getDisplayOrder());
+            dto.setCollectionId(summary.getCollectionId());
+            dto.setCollectionName(summary.getCollectionName());
+            dto.setCollectionSlug(summary.getCollectionSlug());
+            dto.setProductCount(productCountsByCategoryId.getOrDefault(summary.getId(), 0));
+            dto.setCreatedAt(summary.getCreatedAt());
+            dto.setUpdatedAt(summary.getUpdatedAt());
+            dto.setSubcategories(subsByCatId.getOrDefault(summary.getId(), List.of()));
+            result.add(dto);
+        }
+        return result;
     }
 
     @Transactional

@@ -28,12 +28,28 @@ export default function ProductsPage({ mode = 'all' }) {
     sort: searchParams.get('sort') || 'newest',
   });
 
+  const [debouncedPrice, setDebouncedPrice] = useState({
+    minPrice: filters.minPrice,
+    maxPrice: filters.maxPrice,
+  });
+
   useEffect(() => {
-    setFilters((prev) => ({
-      ...prev,
-      search: searchParams.get('search') || '',
-    }));
+    const nextSearch = searchParams.get('search') || '';
+    setFilters((prev) => (prev.search === nextSearch ? prev : { ...prev, search: nextSearch }));
   }, [searchParams]);
+
+  useEffect(() => {
+    if (
+      debouncedPrice.minPrice === filters.minPrice &&
+      debouncedPrice.maxPrice === filters.maxPrice
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDebouncedPrice({ minPrice: filters.minPrice, maxPrice: filters.maxPrice });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [filters.minPrice, filters.maxPrice]);
 
   useEffect(() => {
     storeApi.getFilterMetadata().then(setMetadata).catch(() => {});
@@ -56,8 +72,8 @@ export default function ProductsPage({ mode = 'all' }) {
 
     const params = {
       search: filters.search,
-      minPrice: filters.minPrice,
-      maxPrice: filters.maxPrice,
+      minPrice: debouncedPrice.minPrice,
+      maxPrice: debouncedPrice.maxPrice,
       size: filters.size,
       colour: filters.colour,
       brand: filters.brand,
@@ -83,7 +99,17 @@ export default function ProductsPage({ mode = 'all' }) {
     return () => {
       cancelled = true;
     };
-  }, [mode, slug, filters]);
+  }, [
+    mode,
+    slug,
+    filters.search,
+    debouncedPrice.minPrice,
+    debouncedPrice.maxPrice,
+    filters.size,
+    filters.colour,
+    filters.brand,
+    filters.sort,
+  ]);
 
   const resetFilters = () => {
     setFilters({
@@ -95,6 +121,7 @@ export default function ProductsPage({ mode = 'all' }) {
       brand: '',
       sort: 'newest',
     });
+    setDebouncedPrice({ minPrice: '', maxPrice: '' });
     setSearchParams({});
   };
 

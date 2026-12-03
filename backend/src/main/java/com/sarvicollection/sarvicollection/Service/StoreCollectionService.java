@@ -27,7 +27,7 @@ public class StoreCollectionService {
     @Transactional(readOnly = true)
     @Cacheable(value = "collections", key = "'active'")
     public List<CollectionDto> getActiveCollections() {
-        return collectionRepository.findByActiveTrueOrderByDisplayOrderAscNameAsc()
+        return collectionRepository.findActiveSummaries()
                 .stream()
                 .map(this::toDto)
                 .toList();
@@ -35,7 +35,7 @@ public class StoreCollectionService {
 
     @Transactional(readOnly = true)
     public List<CollectionDto> getAllCollectionsAdmin() {
-        return collectionRepository.findAllByOrderByDisplayOrderAscNameAsc()
+        return collectionRepository.findAllSummaries()
                 .stream()
                 .map(this::toDto)
                 .toList();
@@ -119,6 +119,21 @@ public class StoreCollectionService {
     public StoreCollection getEntityById(Long id) {
         return collectionRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Collection not found with id: " + id));
+    }
+
+    private CollectionDto toDto(StoreCollectionRepository.CollectionSummary col) {
+        CollectionDto dto = new CollectionDto();
+        dto.setId(col.getId());
+        dto.setName(col.getName());
+        dto.setSlug(col.getSlug());
+        dto.setDescription(col.getDescription());
+        dto.setImageUrl(col.getImageUrl());
+        dto.setDisplayOrder(col.getDisplayOrder());
+        dto.setActive(col.isActive());
+        dto.setCategoryCount((int) col.getCategoryCount());
+        dto.setCreatedAt(col.getCreatedAt());
+        dto.setUpdatedAt(col.getUpdatedAt());
+        return dto;
     }
 
     private CollectionDto toDto(StoreCollection col) {

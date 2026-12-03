@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ShoppingBag, Eye } from 'lucide-react';
 import { resolveImageUrl } from '../api/axiosClient';
@@ -8,6 +9,7 @@ import { useToast } from '../context/ToastContext';
 export default function ProductCard({ product }) {
   const { addToCart } = useCart();
   const { showToast } = useToast();
+  const [hovered, setHovered] = useState(false);
 
   const rawPrimary =
     product.images?.find((img) => img.primaryImage)?.imageUrl ||
@@ -38,7 +40,10 @@ export default function ProductCard({ product }) {
   };
 
   return (
-    <div className="group bg-[#FFFCF8] border border-[#DCC9B2] rounded-xl overflow-hidden flex flex-col justify-between hover:shadow-md transition-all duration-300">
+    <div
+      onMouseEnter={() => setHovered(true)}
+      className="group bg-[#FFFCF8] border border-[#DCC9B2] rounded-xl overflow-hidden flex flex-col justify-between hover:shadow-md transition-all duration-300"
+    >
       <Link to={`/product/${product.id}`} className="block">
         <div className="relative aspect-[3/4] w-full overflow-hidden bg-[#E9DDCE]">
           {primaryImage ? (
@@ -49,18 +54,20 @@ export default function ProductCard({ product }) {
                 secondaryImage ? 'group-hover:opacity-0' : 'group-hover:scale-105'
               }`}
               loading="lazy"
+              decoding="async"
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center text-xs uppercase tracking-widest text-[#70452B]">
               No Image
             </div>
           )}
-          {secondaryImage && (
+          {secondaryImage && hovered && (
             <img
               src={secondaryImage}
               alt={`${product.name} alternate view`}
               className="absolute inset-0 h-full w-full object-cover object-center opacity-0 transition-all duration-500 group-hover:opacity-100 group-hover:scale-105"
               loading="lazy"
+              decoding="async"
             />
           )}
 

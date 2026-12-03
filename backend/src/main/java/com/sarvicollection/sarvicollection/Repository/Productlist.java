@@ -19,4 +19,12 @@ public interface Productlist extends JpaRepository<Productbase, Long>, JpaSpecif
 
     @Query("SELECT DISTINCT p.brand FROM Productbase p WHERE p.brand IS NOT NULL AND p.brand <> '' AND p.active = true ORDER BY p.brand")
     List<String> findDistinctActiveBrands();
+
+    interface CategoryProductCount {
+        Long getCategoryId();
+        long getProductCount();
+    }
+
+    @Query("SELECT p.category.id AS categoryId, COUNT(p.id) AS productCount FROM Productbase p WHERE p.category IS NOT NULL GROUP BY p.category.id")
+    List<CategoryProductCount> countProductsByCategory();
 }

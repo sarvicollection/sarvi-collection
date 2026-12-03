@@ -26,13 +26,12 @@ public class ShopSettingsController {
 
     @GetMapping("/api/storefront/image/{type}")
     public ResponseEntity<byte[]> getBannerImage(@PathVariable String type) {
-        ShopSettings s = settingsService.getSettings();
-        boolean isPromo = "promo".equalsIgnoreCase(type);
-        byte[] data = isPromo ? s.getPromoImageData() : s.getHeroImageData();
+        var img = settingsService.getBannerImage(type);
+        byte[] data = img != null ? img.getImageData() : null;
         if (data == null) {
             return ResponseEntity.notFound().build();
         }
-        String ct = isPromo ? s.getPromoImageContentType() : s.getHeroImageContentType();
+        String ct = img.getContentType();
         MediaType mediaType = MediaType.IMAGE_JPEG;
         if (ct != null) {
             try {
@@ -40,7 +39,7 @@ public class ShopSettingsController {
             } catch (Exception ignored) {}
         }
         return ResponseEntity.ok()
-                .header(HttpHeaders.CACHE_CONTROL, "public, max-age=86400")
+                .header(HttpHeaders.CACHE_CONTROL, "public, max-age=604800, immutable")
                 .contentType(mediaType)
                 .body(data);
     }

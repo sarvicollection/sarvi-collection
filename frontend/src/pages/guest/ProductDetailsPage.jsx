@@ -296,6 +296,11 @@ export default function ProductDetailsPage() {
                 {maxStock > 0 ? 'Add to Bag' : 'Sold Out'}
               </button>
             </div>
+
+            <p className="text-xs text-[#70452B] bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+              Online order not available — please visit your nearest{' '}
+              <span className="font-semibold">SARVI Collection</span> store to buy this product.
+            </p>
           </div>
 
           {/* Description */}

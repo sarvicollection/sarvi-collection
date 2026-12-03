@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Minus, Plus, Trash2, ArrowRight, ShoppingBag } from 'lucide-react';
+import { Minus, Plus, Trash2, ShoppingBag, Store, MapPin, Phone } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 import { resolveImageUrl } from '../../api/axiosClient';
 import EmptyState from '../../components/EmptyState';
@@ -120,19 +120,42 @@ export default function CartPage() {
                 <span>₹{subtotal.toLocaleString('en-IN')}</span>
               </div>
               <div className="flex justify-between text-neutral-600">
-                <span>Shipping</span>
-                <span>{subtotal >= 1499 ? 'Free' : 'Calculated at checkout'}</span>
+                <span>Order Mode</span>
+                <span className="font-medium text-[#70452B]">In-Store Only</span>
               </div>
             </div>
             <div className="pt-4 border-t border-neutral-200 flex justify-between text-base font-bold text-neutral-950">
               <span>Total</span>
               <span>₹{subtotal.toLocaleString('en-IN')}</span>
             </div>
+
+            <div className="rounded-lg bg-amber-50 border border-amber-200 p-4 space-y-2 text-xs text-[#4A3525]">
+              <div className="flex items-center gap-2 font-bold text-sm text-[#70452B]">
+                <Store className="w-4 h-4 shrink-0" />
+                <span>Online Order Not Available</span>
+              </div>
+              <p className="leading-relaxed text-[#5C402D]">
+                Online ordering is currently unavailable. Please visit your nearest{' '}
+                <span className="font-semibold text-[#382418]">SARVI Collection</span> store to buy
+                this product.
+              </p>
+              <div className="pt-1 space-y-1 text-[11px] text-[#5C402D]">
+                <p className="flex items-start gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#70452B]" />
+                  <span>Main Road, Malumachapatti To Chettipalayam</span>
+                </p>
+                <p className="flex items-center gap-1.5">
+                  <Phone className="w-3.5 h-3.5 shrink-0 text-[#70452B]" />
+                  <span>+91 95782 31322</span>
+                </p>
+              </div>
+            </div>
+
             <Link
-              to="/checkout"
-              className="w-full inline-flex items-center justify-center gap-2 py-3 px-5 bg-neutral-950 text-white text-sm font-semibold rounded-md hover:bg-neutral-800 transition-colors"
+              to="/products"
+              className="w-full inline-flex items-center justify-center gap-2 py-3 px-5 bg-[#70452B] text-[#FFFCF8] text-sm font-semibold rounded-md hover:bg-[#5A3621] transition-colors"
             >
-              Proceed to Checkout <ArrowRight className="w-4 h-4" />
+              Continue Shopping
             </Link>
           </div>
         </div>

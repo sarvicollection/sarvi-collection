@@ -74,8 +74,8 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <Link to="/checkout" className="hover:text-[#382418] hover:underline">
-                  Checkout
+                <Link to="/products" className="hover:text-[#382418] hover:underline">
+                  Browse Products
                 </Link>
               </li>
             </ul>
